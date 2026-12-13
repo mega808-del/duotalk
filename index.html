@@ -344,21 +344,32 @@ function chunkText(text, max) {
   if (rest) parts.push(rest);
   return parts;
 }
+function playCloudChunk(chunk, tl) {
+  const urls = [
+    "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=" + encodeURIComponent(tl) + "&q=" + encodeURIComponent(chunk),
+    "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + encodeURIComponent(tl) + "&q=" + encodeURIComponent(chunk)
+  ];
+  const attempt = (i) => new Promise((resolve, reject) => {
+    if (i >= urls.length) { reject(new Error("cloud tts")); return; }
+    let settled = false;
+    const ok = () => { if (!settled) { settled = true; resolve(); } };
+    const bad = () => { if (!settled) { settled = true; attempt(i + 1).then(resolve, reject); } };
+    cloudAudio.onended = ok;
+    cloudAudio.onerror = bad;
+    setTimeout(bad, Math.max(8000, chunk.length * 500));
+    cloudAudio.src = urls[i];
+    cloudAudio.play().catch(bad);
+  });
+  return attempt(0);
+}
 function playCloudVoice(text, langCode) {
   const tl = cloudTtsLang(langCode);
   const chunks = chunkText(text, 180);
-  return chunks.reduce((chain, chunk) => chain.then(() => new Promise((resolve, reject) => {
-    const url = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" +
-      encodeURIComponent(tl) + "&q=" + encodeURIComponent(chunk);
-    let settled = false;
-    const ok = () => { if (!settled) { settled = true; resolve(); } };
-    const bad = () => { if (!settled) { settled = true; reject(new Error("cloud tts")); } };
-    cloudAudio.onended = ok;
-    cloudAudio.onerror = bad;
-    setTimeout(bad, Math.max(6000, chunk.length * 400));
-    cloudAudio.src = url;
-    cloudAudio.play().catch(bad);
-  })), Promise.resolve());
+  return chunks.reduce((chain, chunk) => chain.then(() => playCloudChunk(chunk, tl)), Promise.resolve());
+}
+function setVoiceStatus(msg) {
+  const el = $("bottomStatus");
+  if (el) el.textContent = msg;
 }
 function deviceVoice(text, langCode, voice) {
   return new Promise((resolve) => {
@@ -383,11 +394,15 @@ function speak(text, langCode) {
       // 기기 음성은 나라가 어긋나는 경우가 있어(인도네시아어 등)
       // 클라우드 원어민 음성을 먼저 쓰고, 실패할 때만 기기 음성으로 넘어간다.
       try {
+        setVoiceStatus("원어민 음성 재생 중…");
         await playCloudVoice(text, langCode);
+        setVoiceStatus("");
       } catch (e) {
+        setVoiceStatus("기기 음성으로 재생 중…");
         const voices = await ensureVoices();
         const voice = pickVoice(voices, langCode);
         await deviceVoice(text, langCode, voice);
+        setVoiceStatus("");
       }
     } finally {
       resumeRecognitionAfterTts();
