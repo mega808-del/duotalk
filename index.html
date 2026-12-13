@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="ko">
-<!-- DuoTalk v2 (2026-12-14) — 원어민 음성 지원 언어만, 기기 음성 재생, 다시 듣기 · 속도 조절 · 모바일 2줄 조절 바 -->
+<!-- DuoTalk v3 (2026-12-14) — 10개 언어 목록은 기기 음성과 무관하게 항상 표시, 기기 음성 재생(음성 목록에 없어도 u.lang으로 시도), 다시 듣기 · 속도 조절 · 모바일 2줄 조절 바 -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -195,9 +195,10 @@
 <script>
 "use strict";
 
-// 상대 언어: 기기(안드로이드·크롬·삼성 TTS 등)에 원어민 음성이 보편적으로 있는 언어만 둔다.
+// 상대 언어 10개는 기기 음성 목록과 상관없이 항상 보여 준다. 이 10개는 안드로이드 구글 TTS가
+// 음성 팩 없이도 u.lang만으로 읽어 주는 경우가 많은 언어들이다.
 // 캄보디아어(km-KH)·미얀마어(my-MM)·네팔어(ne-NP)·필리핀어(fil-PH)·말레이어(ms-MY)는
-// 음성 팩이 없는 기기가 많아 목록에서 뺐다.
+// 기기 엔진이 거의 읽지 못해 목록에서 뺐다.
 const LANGS = [
   { code: "en",    stt: "en-US", tts: "en-US", ko: "영어",         native: "English",         speak: "🎤 Speak",    empty: "Translations will appear here." },
   { code: "ja",    stt: "ja-JP", tts: "ja-JP", ko: "일본어",       native: "日本語",           speak: "🎤 話す",      empty: "ここに翻訳が表示されます。" },
@@ -273,30 +274,20 @@ function pickVoice(voices, langCode) {
   return null;
 }
 
-// 이 기기에 원어민 음성이 실제로 있는 언어만 남긴다.
-// getVoices()가 빈 배열인 환경(일부 데스크톱·헤드리스)에서는 판단할 수 없으므로
-// 정리된 정적 목록을 그대로 쓴다.
-let voiceFilteredOut = 0;
-function langsForDevice() {
-  voiceFilteredOut = 0;
-  if (!voicesCache.length) return LANGS;
-  const ok = LANGS.filter((l) => !!pickVoice(voicesCache, l.tts));
-  if (!ok.length) return LANGS;   // 하나도 못 찾으면 목록 판단을 믿지 않는다
-  voiceFilteredOut = LANGS.length - ok.length;
-  return ok;
-}
-
+// 언어 목록은 기기 음성 목록과 무관하게 항상 10개를 모두 보여준다.
+// 안드로이드 크롬·삼성 인터넷은 getVoices()에 en-US 같은 로컬 음성 몇 개만 돌려주고,
+// 나머지 언어는 u.lang만 지정하면 구글 TTS 엔진이 그때그때 읽어 주는 경우가 많다.
+// 음성 목록으로 목록을 깎으면 폰에서 영어만 남으므로 여기서는 절대 거르지 않는다.
 function renderLangOptions(keepCode) {
-  const list = langsForDevice();
   langSelect.innerHTML = "";
-  list.forEach((l) => {
+  LANGS.forEach((l) => {
     const opt = document.createElement("option");
     opt.value = l.code;
     opt.textContent = l.ko + " · " + l.native;
     langSelect.appendChild(opt);
   });
   const want = keepCode || (target && target.code);
-  target = list.find((l) => l.code === want) || list[0];
+  target = LANGS.find((l) => l.code === want) || LANGS[0];
   langSelect.value = target.code;
   applyLang();
 }
@@ -312,24 +303,17 @@ langSelect.addEventListener("change", () => {
   target = LANGS.find((l) => l.code === langSelect.value) || LANGS[0];
   applyLang();
   stopListening();
-  if (voicesCache.length && !pickVoice(voicesCache, target.tts)) {
-    showToast("이 기기에는 " + target.ko + " 음성이 없어요. 글자로만 보여드려요.");
-  }
 });
 
 renderLangOptions();
-loadVoices().then(() => {
-  renderLangOptions(target.code);
-  if (voiceFilteredOut > 0) {
-    showToast("이 기기 음성이 없는 " + voiceFilteredOut + "개 언어는 목록에서 뺐어요.");
-  }
-});
+// 음성 목록은 재생할 때 pickVoice로만 쓰고, 목록을 기다렸다가 화면을 다시 그리지 않는다
+// (다시 그리면 고른 언어가 흔들리고, 목록에 없다고 안내를 미리 띄우게 된다).
+loadVoices();
 if ("speechSynthesis" in window) {
   speechSynthesis.addEventListener("voiceschanged", () => {
     const v = speechSynthesis.getVoices();
     if (!v.length) return;
     voicesCache = v;
-    renderLangOptions(target.code);
   });
 }
 
@@ -511,10 +495,11 @@ function speak(text, langCode, opts) {
   const job = async () => {
     suspendRecognitionForTts();
     try {
-      // 음성 목록을 기다리지 않고 바로 재생한다. 목록을 알고 있는데 해당 언어가
-      // 없을 때만 재생을 건너뛰고 안내한다(엉뚱한 영어 음성으로 읽지 않도록).
+      // 음성 목록을 기다리지 않고 바로 재생한다. 목록에 그 언어 음성이 있으면 그걸 쓰고,
+      // 없더라도 u.lang만 지정해 기기 TTS 엔진이 읽을 수 있는지 그대로 시도한다
+      // (안드로이드 구글 TTS는 목록에 없어도 대부분 읽어 준다).
+      // 정말 지원하지 않는 언어일 때만 u.onerror에서 안내를 띄운다.
       const voice = voicesCache.length ? pickVoice(voicesCache, langCode) : null;
-      if (voicesCache.length && !voice) { noVoiceNotice(langCode); return; }
       await deviceVoice(text, langCode, voice);
     } finally {
       resumeRecognitionAfterTts();
