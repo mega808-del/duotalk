@@ -1,5 +1,5 @@
 // DuoTalk 앱 껍데기만 저장한다. 음성 인식과 번역은 인터넷이 필요하다.
-const CACHE = "duotalk-v5";
+const CACHE = "duotalk-v6";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
 self.addEventListener("install", (event) => {
