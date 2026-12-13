@@ -67,6 +67,7 @@
   .bubble.playing { outline: 3px solid #5fce8a; outline-offset: 1px; }
   .bubble.playing .replay { opacity: 1; }
   .empty { color: #b9c6da; font-size: 17px; font-weight: 600; line-height: 1.5; margin: auto; text-align: center; }
+  .empty .hint { display: block; margin-top: 10px; font-size: 14px; font-weight: 600; color: #94a6c0; }
   .talk-btn {
     appearance: none; border: 0; cursor: pointer;
     min-height: 64px; border-radius: 18px;
@@ -179,7 +180,8 @@
       <div class="status" id="bottomStatus"></div>
     </div>
     <div class="feed" id="bottomFeed">
-      <div class="empty" id="bottomEmpty">아래 버튼을 누르고 한국어로 말하면<br>상대 쪽에 번역 글자와 음성이 나와요.</div>
+      <div class="empty" id="bottomEmpty">아래 버튼을 누르고 한국어로 말하면<br>상대 쪽에 번역 글자와 음성이 나와요.
+        <span class="hint">말풍선을 누르면 다시 들을 수 있어요</span></div>
     </div>
     <div class="type-row">
       <input id="typeInput" type="text" placeholder="글로 써서 번역하기" autocomplete="off">
@@ -343,7 +345,6 @@ $("rateBtn").addEventListener("click", () => {
   rate = rate === 1 ? 0.8 : 1.0;
   $("rateBtn").textContent = "속도 " + rate.toFixed(1) + "x";
   $("rateBtn").setAttribute("aria-pressed", String(rate !== 1));
-  showToast(rate === 1 ? "보통 속도로 들려드려요." : "천천히(0.8배) 들려드려요.");
 });
 
 // 나라별 원어민 음성 테스트용 인사말
@@ -370,7 +371,8 @@ $("clearBtn").addEventListener("click", () => {
 function addEmpty() {
   const b = document.createElement("div");
   b.className = "empty"; b.id = "bottomEmpty";
-  b.innerHTML = "아래 버튼을 누르고 한국어로 말하면<br>상대 쪽에 번역 글자와 음성이 나와요.";
+  b.innerHTML = "아래 버튼을 누르고 한국어로 말하면<br>상대 쪽에 번역 글자와 음성이 나와요." +
+    '<span class="hint">말풍선을 누르면 다시 들을 수 있어요</span>';
   $("bottomFeed").appendChild(b);
   const t = document.createElement("div");
   t.className = "empty"; t.id = "topEmpty"; t.textContent = target.empty;
@@ -378,7 +380,6 @@ function addEmpty() {
 }
 
 // ---------- 화면 표시 ----------
-let replayHintShown = false;
 function addBubble(feedId, who, text, cls, sayLang) {
   const feed = $(feedId);
   const empty = feed.querySelector(".empty");
@@ -403,10 +404,6 @@ function addBubble(feedId, who, text, cls, sayLang) {
     icon.className = "replay"; icon.setAttribute("aria-hidden", "true");
     icon.textContent = "🔊";
     div.appendChild(icon);
-    if (!replayHintShown) {
-      replayHintShown = true;
-      setTimeout(() => showToast("말풍선을 누르면 다시 들을 수 있어요.", 3000), 900);
-    }
   }
   feed.appendChild(div);
   feed.scrollTop = feed.scrollHeight;
