@@ -117,6 +117,7 @@
   <div class="divider">
     <select id="langSelect" aria-label="상대 언어 선택"></select>
     <button class="mini-btn" id="ttsToggle" type="button" aria-pressed="true">음성 켬</button>
+    <button class="mini-btn" id="voiceTestBtn" type="button">🔊 음성 테스트</button>
     <button class="mini-btn" id="clearBtn" type="button">지우기</button>
   </div>
 
@@ -187,9 +188,26 @@ $("ttsToggle").addEventListener("click", () => {
   ttsOn = !ttsOn;
   $("ttsToggle").setAttribute("aria-pressed", String(ttsOn));
   $("ttsToggle").textContent = ttsOn ? "음성 켬" : "음성 끔";
-  if (!ttsOn && "speechSynthesis" in window) speechSynthesis.cancel();
+  if (!ttsOn) { if ("speechSynthesis" in window) speechSynthesis.cancel(); try { cloudAudio.pause(); } catch (e) {} }
 });
 
+
+// 나라별 원어민 음성 테스트용 인사말
+const GREETINGS = {
+  en: "Hello, nice to meet you.", ja: "こんにちは、はじめまして。",
+  vi: "Xin chào, rất vui được gặp bạn.", "zh-CN": "你好，很高兴认识你。",
+  id: "Halo, senang bertemu dengan Anda.", km: "សួស្តី រីករាយដែលបានជួបអ្នក។",
+  es: "Hola, encantado de conocerte.", fil: "Kumusta, ikinagagalak kitang makilala.",
+  th: "สวัสดี ยินดีที่ได้รู้จัก", fr: "Bonjour, enchanté de vous rencontrer.",
+  de: "Hallo, freut mich, dich kennenzulernen.", it: "Ciao, piacere di conoscerti.",
+  ms: "Halo, gembira berjumpa dengan anda.", ne: "नमस्ते, तपाईंसँग भेटेर खुसी लाग्यो।",
+  my: "မင်္ဂလာပါ တွေ့ရတာ ဝမ်းသာပါတယ်။"
+};
+$("voiceTestBtn").addEventListener("click", () => {
+  unlockAudio();
+  const wasOn = ttsOn; ttsOn = true;
+  speak(GREETINGS[target.code] || "Hello.", target.tts).then(() => { ttsOn = wasOn; });
+});
 $("clearBtn").addEventListener("click", () => {
   ["topFeed", "bottomFeed"].forEach((id) => { $(id).innerHTML = ""; });
   addEmpty();
@@ -276,22 +294,104 @@ function pickVoice(voices, langCode) {
       || voices.find((v) => aliases.includes(norm(v.lang).split("-")[0]))
       || null;
 }
-function speak(text, langCode) {
-  if (!ttsOn || !("speechSynthesis" in window)) return Promise.resolve();
-  ttsQueue = ttsQueue.then(() => new Promise((resolve) => {
+// 휴대폰에 해당 언어 원어민 음성이 없으면 기본 영어 음성이 외국어를
+// 영어 발음으로 읽거나 아예 소리가 안 난다. 그래서:
+// 1) 휴대폰 원어민 음성이 있으면 그걸 쓰고
+// 2) 없으면 클라우드 원어민 음성(구글 번역 음성)을 재생한다.
+let voicesReady = null;
+function ensureVoices() {
+  if (!("speechSynthesis" in window)) return Promise.resolve([]);
+  const now = speechSynthesis.getVoices();
+  if (now.length) return Promise.resolve(now);
+  if (!voicesReady) {
+    voicesReady = new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(speechSynthesis.getVoices()), 1500);
+      speechSynthesis.addEventListener("voiceschanged", () => {
+        clearTimeout(timer);
+        resolve(speechSynthesis.getVoices());
+      }, { once: true });
+    });
+  }
+  return voicesReady;
+}
+const cloudAudio = new Audio();
+let audioUnlocked = false;
+function unlockAudio() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  // 사용자 터치 시점에 오디오 재생 권한을 열어둬야 번역 후 자동 재생이 막히지 않는다
+  cloudAudio.src = "data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA//tQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWGluZwAAAA8AAAACAAABhgC7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7//////////////////////////////////////////////////////////////////8AAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAJAAAAAAAAAAAAYYoRwmHAAAAAAD/+1DEAAAHpAD7QOQAAAP4HkAAAIUAAATwN4AAAFQAAAACwAAABjG4AAADAAAD/7UMQAAAPQAf8g1gAAAHhJwAADgAAADgAAABJxEAAAKIAAAB4wAAABAAAAC8AAAAA==";
+  cloudAudio.play().then(() => { cloudAudio.pause(); }).catch(() => {});
+}
+document.addEventListener("pointerdown", unlockAudio, { once: true });
+
+function cloudTtsLang(langCode) {
+  const primary = langCode.toLowerCase().split("-")[0];
+  if (primary === "fil") return "tl";
+  if (primary === "zh") return "zh-CN";
+  return primary;
+}
+function chunkText(text, max) {
+  const parts = [];
+  let rest = text.trim();
+  while (rest.length > max) {
+    let cut = rest.lastIndexOf(" ", max);
+    if (cut < max * 0.4) cut = max;
+    parts.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+function playCloudVoice(text, langCode) {
+  const tl = cloudTtsLang(langCode);
+  const chunks = chunkText(text, 180);
+  return chunks.reduce((chain, chunk) => chain.then(() => new Promise((resolve, reject) => {
+    const url = "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" +
+      encodeURIComponent(tl) + "&q=" + encodeURIComponent(chunk);
+    let settled = false;
+    const ok = () => { if (!settled) { settled = true; resolve(); } };
+    const bad = () => { if (!settled) { settled = true; reject(new Error("cloud tts")); } };
+    cloudAudio.onended = ok;
+    cloudAudio.onerror = bad;
+    setTimeout(bad, Math.max(6000, chunk.length * 400));
+    cloudAudio.src = url;
+    cloudAudio.play().catch(bad);
+  })), Promise.resolve());
+}
+function deviceVoice(text, langCode, voice) {
+  return new Promise((resolve) => {
+    if (!("speechSynthesis" in window)) { resolve(false); return; }
     const u = new SpeechSynthesisUtterance(text);
     u.lang = langCode;
-    u.rate = 1.02;
-    const voice = pickVoice(speechSynthesis.getVoices(), langCode);
+    u.rate = 1.0;
     if (voice) u.voice = voice;
     let done = false;
-    const finish = () => { if (!done) { done = true; resolve(); } };
-    u.onend = finish;
-    u.onerror = finish;
-    setTimeout(finish, Math.max(4000, text.length * 350));
-    suspendRecognitionForTts();
+    const finish = (v) => { if (!done) { done = true; resolve(v); } };
+    u.onend = () => finish(true);
+    u.onerror = () => finish(false);
+    setTimeout(() => finish(true), Math.max(5000, text.length * 400));
     speechSynthesis.speak(u);
-  })).then(() => resumeRecognitionAfterTts());
+  });
+}
+function speak(text, langCode) {
+  if (!ttsOn) return Promise.resolve();
+  ttsQueue = ttsQueue.then(async () => {
+    suspendRecognitionForTts();
+    try {
+      const voices = await ensureVoices();
+      const voice = pickVoice(voices, langCode);
+      if (voice) {
+        const ok = await deviceVoice(text, langCode, voice);
+        if (!ok) await playCloudVoice(text, langCode).catch(() => {});
+      } else {
+        // 원어민 음성이 휴대폰에 없으면 영어 발음으로 읽지 말고 클라우드 원어민 음성으로
+        await playCloudVoice(text, langCode).catch(() => deviceVoice(text, langCode, null));
+      }
+    } finally {
+      resumeRecognitionAfterTts();
+    }
+  });
   return ttsQueue;
 }
 if ("speechSynthesis" in window) {
