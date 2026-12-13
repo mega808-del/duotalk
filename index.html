@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="ko">
+<!-- DuoTalk v2 (2026-12-14) — 원어민 음성 지원 언어만, 기기 음성 재생, 다시 듣기 · 속도 조절 · 모바일 2줄 조절 바 -->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -31,12 +32,13 @@
   .panel.top { transform: rotate(180deg); }
   .panel-head {
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    min-height: 26px;
   }
   .lang-name { font-size: 20px; font-weight: 800; color: #e8cf9a; letter-spacing: .2px; }
   .status { font-size: 14px; font-weight: 700; color: #b9c6da; text-align: right; }
   .status.live { color: #7ee2a0; }
   .feed {
-    flex: 1 1 0; min-height: 0; overflow-y: auto;
+    flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden;
     background: rgba(255,252,244,.07);
     border: 1px solid rgba(201,168,106,.45);
     border-radius: 18px;
@@ -49,11 +51,21 @@
     border-radius: 14px; padding: 10px 12px;
     font-size: 21px; line-height: 1.35; font-weight: 700;
     word-break: keep-all; overflow-wrap: anywhere;
+    position: relative;
   }
   .bubble .who { display: block; font-size: 13px; font-weight: 800; color: #8a6d35; margin-bottom: 3px; }
   .bubble.mine { background: linear-gradient(180deg, #f3dfae, #e3c67f); }
   .bubble.interim { opacity: .75; font-weight: 600; }
   .bubble.error { background: #f6d7d2; }
+  /* 다시 듣기: 누를 수 있는 말풍선 */
+  .bubble.sayable { padding-right: 38px; cursor: pointer; }
+  .bubble.sayable:active { filter: brightness(.96); }
+  .bubble .replay {
+    position: absolute; right: 10px; top: 8px;
+    font-size: 15px; line-height: 1; opacity: .65;
+  }
+  .bubble.playing { outline: 3px solid #5fce8a; outline-offset: 1px; }
+  .bubble.playing .replay { opacity: 1; }
   .empty { color: #b9c6da; font-size: 17px; font-weight: 600; line-height: 1.5; margin: auto; text-align: center; }
   .talk-btn {
     appearance: none; border: 0; cursor: pointer;
@@ -70,26 +82,33 @@
     color: #fff7f2;
     box-shadow: 0 6px 0 #8f2f1c, 0 12px 22px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.6);
   }
+  /* 가운데 조절 바: 1줄 언어 선택 + 2줄 버튼 (360px 폰에서도 넉넉하게) */
   .divider {
     flex: 0 0 auto;
-    display: flex; align-items: center; gap: 8px;
-    padding: 8px 12px;
-    background: rgba(8,20,38,.85);
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 8px 12px 10px;
+    background: rgba(8,20,38,.9);
     border-top: 1px solid rgba(201,168,106,.6);
     border-bottom: 1px solid rgba(201,168,106,.6);
   }
   .divider select {
-    flex: 1 1 auto; min-width: 0; min-height: 48px;
-    font-size: 18px; font-weight: 800; color: #141210;
-    background: #fffcf4; border: 2px solid #c9a86a; border-radius: 12px; padding: 0 10px;
+    width: 100%; min-height: 52px;
+    font-size: 19px; font-weight: 800; color: #141210;
+    background: #fffcf4; border: 2px solid #c9a86a; border-radius: 12px;
+    padding: 0 12px;
+  }
+  .btn-row {
+    display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 6px;
   }
   .mini-btn {
-    appearance: none; cursor: pointer; min-height: 48px; padding: 0 14px;
+    appearance: none; cursor: pointer; min-height: 52px; padding: 0 4px;
     border-radius: 12px; border: 1px solid rgba(201,168,106,.8);
     background: rgba(255,252,244,.1); color: #f5efe0;
-    font-size: 16px; font-weight: 800; white-space: nowrap;
+    font-size: 15px; font-weight: 800; white-space: nowrap;
+    touch-action: manipulation;
   }
-  .mini-btn[aria-pressed="true"] { background: #c9a86a; color: #241a05; }
+  .mini-btn:active { background: rgba(255,252,244,.24); }
+  .mini-btn[aria-pressed="true"] { background: #c9a86a; color: #241a05; border-color: #e8cf9a; }
   .type-row { display: flex; gap: 8px; }
   .type-row input {
     flex: 1 1 auto; min-width: 0; min-height: 48px;
@@ -97,6 +116,35 @@
     background: #fffcf4; border: 2px solid rgba(201,168,106,.7); border-radius: 12px; padding: 0 12px;
   }
   .type-row input::placeholder { color: #cfc6ae; font-weight: 400; }
+  .type-row .mini-btn { padding: 0 16px; font-size: 16px; }
+  .toast {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, 8px);
+    max-width: 88vw; padding: 10px 16px; border-radius: 999px;
+    background: rgba(12,24,44,.96); color: #fdf6e6;
+    border: 1px solid rgba(201,168,106,.85);
+    font-size: 15px; font-weight: 800; text-align: center; line-height: 1.35;
+    opacity: 0; pointer-events: none;
+    transition: opacity .18s ease, transform .18s ease;
+    z-index: 20;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (max-width: 380px) {
+    .panel { padding: 8px 10px 10px; }
+    .bubble { font-size: 20px; }
+    .mini-btn { font-size: 14px; }
+  }
+  /* 세로가 짧은 폰(예: 360x640)에서도 양쪽 말풍선이 답답하지 않게 조금 줄인다 */
+  @media (max-height: 700px) {
+    .panel { padding: 8px 12px 10px; gap: 6px; }
+    .panel-head { min-height: 22px; }
+    .lang-name { font-size: 18px; }
+    .talk-btn { min-height: 56px; font-size: 20px; }
+    .divider { padding: 6px 12px 8px; gap: 6px; }
+    .divider select { min-height: 46px; font-size: 18px; }
+    .btn-row .mini-btn { min-height: 46px; }
+    .type-row input, .type-row .mini-btn { min-height: 44px; }
+    .toast { font-size: 14px; padding: 8px 14px; }
+  }
 </style>
 </head>
 <body>
@@ -113,12 +161,15 @@
     <button class="talk-btn" id="topTalkBtn" type="button">🎤 Speak</button>
   </section>
 
-  <!-- 가운데 조절 바 -->
+  <!-- 가운데 조절 바 (1줄: 언어 선택 / 2줄: 버튼) -->
   <div class="divider">
     <select id="langSelect" aria-label="상대 언어 선택"></select>
-    <button class="mini-btn" id="ttsToggle" type="button" aria-pressed="true">음성 켬</button>
-    <button class="mini-btn" id="voiceTestBtn" type="button">🔊 음성 테스트</button>
-    <button class="mini-btn" id="clearBtn" type="button">지우기</button>
+    <div class="btn-row">
+      <button class="mini-btn" id="ttsToggle" type="button" aria-pressed="true">음성 켬</button>
+      <button class="mini-btn" id="rateBtn" type="button" aria-pressed="false">속도 1.0x</button>
+      <button class="mini-btn" id="voiceTestBtn" type="button">🔊 테스트</button>
+      <button class="mini-btn" id="clearBtn" type="button">지우기</button>
+    </div>
   </div>
 
   <!-- 내 쪽 (한국어 고정) -->
@@ -137,39 +188,116 @@
     <button class="talk-btn" id="bottomTalkBtn" type="button">🎤 한국어로 말하기</button>
   </section>
 
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
 <script>
 "use strict";
 
-// 상대 언어 15개 (휴대폰 내장 음성이 있는 언어만)
+// 상대 언어: 기기(안드로이드·크롬·삼성 TTS 등)에 원어민 음성이 보편적으로 있는 언어만 둔다.
+// 캄보디아어(km-KH)·미얀마어(my-MM)·네팔어(ne-NP)·필리핀어(fil-PH)·말레이어(ms-MY)는
+// 음성 팩이 없는 기기가 많아 목록에서 뺐다.
 const LANGS = [
-  { code: "en",    stt: "en-US", tts: "en-US", ko: "영어",         native: "English",    speak: "🎤 Speak",              empty: "Translations will appear here." },
-  { code: "ja",    stt: "ja-JP", tts: "ja-JP", ko: "일본어",       native: "日本語",      speak: "🎤 話す",               empty: "ここに翻訳が表示されます。" },
-  { code: "vi",    stt: "vi-VN", tts: "vi-VN", ko: "베트남어",     native: "Tiếng Việt", speak: "🎤 Nói",                empty: "Bản dịch sẽ hiện ở đây." },
-  { code: "zh-CN", stt: "zh-CN", tts: "zh-CN", ko: "중국어",       native: "中文",        speak: "🎤 说话",               empty: "翻译会显示在这里。" },
-  { code: "id",    stt: "id-ID", tts: "id-ID", ko: "인도네시아어", native: "Bahasa Indonesia", speak: "🎤 Bicara",      empty: "Terjemahan akan muncul di sini." },
-  { code: "km",    stt: "km-KH", tts: "km-KH", ko: "캄보디아어",   native: "ខ្មែរ",        speak: "🎤 និយាយ",              empty: "ការបកប្រែនឹងបង្ហាញនៅទីនេះ។" },
-  { code: "es",    stt: "es-ES", tts: "es-ES", ko: "스페인어",     native: "Español",    speak: "🎤 Hablar",             empty: "La traducción aparecerá aquí." },
-  { code: "fil",   stt: "fil-PH", tts: "fil-PH", ko: "필리핀어",   native: "Filipino",   speak: "🎤 Magsalita",          empty: "Lalabas dito ang salin." },
-  { code: "th",    stt: "th-TH", tts: "th-TH", ko: "태국어",       native: "ไทย",         speak: "🎤 พูด",                empty: "คำแปลจะแสดงที่นี่" },
-  { code: "fr",    stt: "fr-FR", tts: "fr-FR", ko: "프랑스어",     native: "Français",   speak: "🎤 Parler",             empty: "La traduction apparaîtra ici." },
-  { code: "de",    stt: "de-DE", tts: "de-DE", ko: "독일어",       native: "Deutsch",    speak: "🎤 Sprechen",           empty: "Die Übersetzung erscheint hier." },
-  { code: "it",    stt: "it-IT", tts: "it-IT", ko: "이탈리아어",   native: "Italiano",   speak: "🎤 Parla",              empty: "La traduzione apparirà qui." },
-  { code: "ms",    stt: "ms-MY", tts: "ms-MY", ko: "말레이어",     native: "Bahasa Melayu", speak: "🎤 Bercakap",        empty: "Terjemahan akan muncul di sini." },
-  { code: "ne",    stt: "ne-NP", tts: "ne-NP", ko: "네팔어",       native: "नेपाली",       speak: "🎤 बोल्नुहोस्",            empty: "अनुवाद यहाँ देखिनेछ।" },
-  { code: "my",    stt: "my-MM", tts: "my-MM", ko: "미얀마어",     native: "မြန်မာ",       speak: "🎤 ပြောပါ",              empty: "ဘာသာပြန်ကို ဒီမှာ ပြပါမယ်။" }
+  { code: "en",    stt: "en-US", tts: "en-US", ko: "영어",         native: "English",         speak: "🎤 Speak",    empty: "Translations will appear here." },
+  { code: "ja",    stt: "ja-JP", tts: "ja-JP", ko: "일본어",       native: "日本語",           speak: "🎤 話す",      empty: "ここに翻訳が表示されます。" },
+  { code: "zh-CN", stt: "zh-CN", tts: "zh-CN", ko: "중국어",       native: "中文",            speak: "🎤 说话",      empty: "翻译会显示在这里。" },
+  { code: "vi",    stt: "vi-VN", tts: "vi-VN", ko: "베트남어",     native: "Tiếng Việt",      speak: "🎤 Nói",      empty: "Bản dịch sẽ hiện ở đây." },
+  { code: "th",    stt: "th-TH", tts: "th-TH", ko: "태국어",       native: "ไทย",             speak: "🎤 พูด",       empty: "คำแปลจะแสดงที่นี่" },
+  { code: "id",    stt: "id-ID", tts: "id-ID", ko: "인도네시아어", native: "Bahasa Indonesia", speak: "🎤 Bicara",   empty: "Terjemahan akan muncul di sini." },
+  { code: "es",    stt: "es-ES", tts: "es-ES", ko: "스페인어",     native: "Español",         speak: "🎤 Hablar",   empty: "La traducción aparecerá aquí." },
+  { code: "fr",    stt: "fr-FR", tts: "fr-FR", ko: "프랑스어",     native: "Français",        speak: "🎤 Parler",   empty: "La traduction apparaîtra ici." },
+  { code: "de",    stt: "de-DE", tts: "de-DE", ko: "독일어",       native: "Deutsch",         speak: "🎤 Sprechen", empty: "Die Übersetzung erscheint hier." },
+  { code: "it",    stt: "it-IT", tts: "it-IT", ko: "이탈리아어",   native: "Italiano",        speak: "🎤 Parla",    empty: "La traduzione apparirà qui." }
 ];
+
+const KO = { code: "ko", tts: "ko-KR", ko: "한국어" };
 
 const $ = (id) => document.getElementById(id);
 const langSelect = $("langSelect");
 let target = LANGS[0];
 let ttsOn = true;
+let rate = 1.0;
 
-LANGS.forEach((l, i) => {
-  const opt = document.createElement("option");
-  opt.value = String(i);
-  opt.textContent = l.ko + " · " + l.native;
-  langSelect.appendChild(opt);
-});
+// ---------- 알림(토스트) ----------
+let toastTimer = null;
+function showToast(msg, ms) {
+  const el = $("toast");
+  // 아래쪽 말풍선 영역 위쪽에 띄워 언어 선택·입력칸·버튼을 가리지 않는다
+  const feed = document.getElementById("bottomFeed");
+  if (feed) el.style.top = Math.round(feed.getBoundingClientRect().top + 8) + "px";
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), ms || 2600);
+}
+
+// ---------- 음성 목록 ----------
+// 기기 음성은 늦게 채워지는 경우가 많다(첫 호출은 빈 배열). voiceschanged와
+// 짧은 폴링을 함께 써서 실제 목록을 받아온다.
+let voicesCache = [];
+let voicesLoad = null;
+function loadVoices() {
+  if (!("speechSynthesis" in window)) return Promise.resolve([]);
+  const first = speechSynthesis.getVoices();
+  if (first.length) { voicesCache = first; return Promise.resolve(first); }
+  if (voicesLoad) return voicesLoad;
+  voicesLoad = new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; clearInterval(timer); voicesCache = v || []; resolve(voicesCache); };
+    const check = () => { const v = speechSynthesis.getVoices(); if (v.length) finish(v); };
+    speechSynthesis.addEventListener("voiceschanged", check);
+    let ticks = 0;
+    const timer = setInterval(() => { check(); if (++ticks >= 12) finish(speechSynthesis.getVoices()); }, 250);
+    setTimeout(() => finish(speechSynthesis.getVoices()), 3200);
+  });
+  return voicesLoad;
+}
+
+// 언어 코드 전체를 비교해야 한다. 앞 두 글자만 보면 엉뚱한 음성이 걸린다.
+function pickVoice(voices, langCode) {
+  const norm = (s) => (s || "").toLowerCase().replace(/_/g, "-");
+  const want = norm(langCode);
+  const primary = want.split("-")[0];
+  // 인도네시아어는 기기마다 id-ID / in-ID 두 코드로 등록된다
+  const ALIAS = { id: ["id", "in"], in: ["in", "id"] };
+  const aliases = ALIAS[primary] || [primary];
+  const exact = voices.find((v) => norm(v.lang) === want);
+  if (exact) return exact;
+  const same = voices.find((v) => aliases.includes(norm(v.lang).split("-")[0]));
+  if (same) return same;
+  // 중국어는 기기마다 zh-CN / zh_CN / cmn-Hans-CN 등으로 등록된다
+  if (primary === "zh") {
+    return voices.find((v) => { const l = norm(v.lang); return l.indexOf("zh") === 0 || l.indexOf("cmn") === 0; }) || null;
+  }
+  return null;
+}
+
+// 이 기기에 원어민 음성이 실제로 있는 언어만 남긴다.
+// getVoices()가 빈 배열인 환경(일부 데스크톱·헤드리스)에서는 판단할 수 없으므로
+// 정리된 정적 목록을 그대로 쓴다.
+let voiceFilteredOut = 0;
+function langsForDevice() {
+  voiceFilteredOut = 0;
+  if (!voicesCache.length) return LANGS;
+  const ok = LANGS.filter((l) => !!pickVoice(voicesCache, l.tts));
+  if (!ok.length) return LANGS;   // 하나도 못 찾으면 목록 판단을 믿지 않는다
+  voiceFilteredOut = LANGS.length - ok.length;
+  return ok;
+}
+
+function renderLangOptions(keepCode) {
+  const list = langsForDevice();
+  langSelect.innerHTML = "";
+  list.forEach((l) => {
+    const opt = document.createElement("option");
+    opt.value = l.code;
+    opt.textContent = l.ko + " · " + l.native;
+    langSelect.appendChild(opt);
+  });
+  const want = keepCode || (target && target.code);
+  target = list.find((l) => l.code === want) || list[0];
+  langSelect.value = target.code;
+  applyLang();
+}
 
 function applyLang() {
   $("topLangName").textContent = target.native;
@@ -177,38 +305,65 @@ function applyLang() {
   const empty = $("topEmpty");
   if (empty) empty.textContent = target.empty;
 }
+
 langSelect.addEventListener("change", () => {
-  target = LANGS[Number(langSelect.value)] || LANGS[0];
+  target = LANGS.find((l) => l.code === langSelect.value) || LANGS[0];
   applyLang();
   stopListening();
+  if (voicesCache.length && !pickVoice(voicesCache, target.tts)) {
+    showToast("이 기기에는 " + target.ko + " 음성이 없어요. 글자로만 보여드려요.");
+  }
 });
-applyLang();
 
+renderLangOptions();
+loadVoices().then(() => {
+  renderLangOptions(target.code);
+  if (voiceFilteredOut > 0) {
+    showToast("이 기기 음성이 없는 " + voiceFilteredOut + "개 언어는 목록에서 뺐어요.");
+  }
+});
+if ("speechSynthesis" in window) {
+  speechSynthesis.addEventListener("voiceschanged", () => {
+    const v = speechSynthesis.getVoices();
+    if (!v.length) return;
+    voicesCache = v;
+    renderLangOptions(target.code);
+  });
+}
+
+// ---------- 버튼: 음성 켬/끔 · 속도 · 테스트 · 지우기 ----------
 $("ttsToggle").addEventListener("click", () => {
   ttsOn = !ttsOn;
   $("ttsToggle").setAttribute("aria-pressed", String(ttsOn));
   $("ttsToggle").textContent = ttsOn ? "음성 켬" : "음성 끔";
-  if (!ttsOn) { if ("speechSynthesis" in window) speechSynthesis.cancel(); try { cloudAudio.pause(); } catch (e) {} }
+  if (!ttsOn && "speechSynthesis" in window) speechSynthesis.cancel();
 });
 
+$("rateBtn").addEventListener("click", () => {
+  rate = rate === 1 ? 0.8 : 1.0;
+  $("rateBtn").textContent = "속도 " + rate.toFixed(1) + "x";
+  $("rateBtn").setAttribute("aria-pressed", String(rate !== 1));
+  showToast(rate === 1 ? "보통 속도로 들려드려요." : "천천히(0.8배) 들려드려요.");
+});
 
 // 나라별 원어민 음성 테스트용 인사말
 const GREETINGS = {
-  en: "Hello, nice to meet you.", ja: "こんにちは、はじめまして。",
-  vi: "Xin chào, rất vui được gặp bạn.", "zh-CN": "你好，很高兴认识你。",
-  id: "Halo, senang bertemu dengan Anda.", km: "សួស្តី រីករាយដែលបានជួបអ្នក។",
-  es: "Hola, encantado de conocerte.", fil: "Kumusta, ikinagagalak kitang makilala.",
-  th: "สวัสดี ยินดีที่ได้รู้จัก", fr: "Bonjour, enchanté de vous rencontrer.",
-  de: "Hallo, freut mich, dich kennenzulernen.", it: "Ciao, piacere di conoscerti.",
-  ms: "Halo, gembira berjumpa dengan anda.", ne: "नमस्ते, तपाईंसँग भेटेर खुसी लाग्यो।",
-  my: "မင်္ဂလာပါ တွေ့ရတာ ဝမ်းသာပါတယ်။"
+  en: "Hello, nice to meet you.",
+  ja: "こんにちは、はじめまして。",
+  "zh-CN": "你好，很高兴认识你。",
+  vi: "Xin chào, rất vui được gặp bạn.",
+  th: "สวัสดี ยินดีที่ได้รู้จัก",
+  id: "Halo, senang bertemu dengan Anda.",
+  es: "Hola, encantado de conocerte.",
+  fr: "Bonjour, enchanté de vous rencontrer.",
+  de: "Hallo, freut mich, dich kennenzulernen.",
+  it: "Ciao, piacere di conoscerti."
 };
 $("voiceTestBtn").addEventListener("click", () => {
-  unlockAudio();
-  const wasOn = ttsOn; ttsOn = true;
-  speak(GREETINGS[target.code] || "Hello.", target.tts).then(() => { ttsOn = wasOn; });
+  speak(GREETINGS[target.code] || "Hello.", target.tts, { force: true });
 });
 $("clearBtn").addEventListener("click", () => {
+  interimBubble = null;
   ["topFeed", "bottomFeed"].forEach((id) => { $(id).innerHTML = ""; });
   addEmpty();
 });
@@ -223,7 +378,8 @@ function addEmpty() {
 }
 
 // ---------- 화면 표시 ----------
-function addBubble(feedId, who, text, cls) {
+let replayHintShown = false;
+function addBubble(feedId, who, text, cls, sayLang) {
   const feed = $(feedId);
   const empty = feed.querySelector(".empty");
   if (empty) empty.remove();
@@ -235,6 +391,23 @@ function addBubble(feedId, who, text, cls) {
     div.appendChild(w);
   }
   div.appendChild(document.createTextNode(text));
+  if (sayLang) {
+    // 말풍선을 누르면 그 언어 음성으로 다시 들려준다
+    div.classList.add("sayable");
+    div.dataset.say = text;
+    div.dataset.lang = sayLang;
+    div.setAttribute("role", "button");
+    div.setAttribute("tabindex", "0");
+    div.setAttribute("aria-label", text + " — 다시 듣기");
+    const icon = document.createElement("span");
+    icon.className = "replay"; icon.setAttribute("aria-hidden", "true");
+    icon.textContent = "🔊";
+    div.appendChild(icon);
+    if (!replayHintShown) {
+      replayHintShown = true;
+      setTimeout(() => showToast("말풍선을 누르면 다시 들을 수 있어요.", 3000), 900);
+    }
+  }
   feed.appendChild(div);
   feed.scrollTop = feed.scrollHeight;
   return div;
@@ -244,6 +417,23 @@ function setStatus(side, text, live) {
   el.textContent = text || "";
   el.classList.toggle("live", !!live);
 }
+
+// 말풍선 탭(클릭/엔터) → 다시 듣기
+function onFeedTap(e) {
+  const b = e.target.closest ? e.target.closest(".bubble.sayable") : null;
+  if (!b || !b.dataset.lang) return;
+  b.classList.add("playing");
+  speak(b.dataset.say, b.dataset.lang, { force: true }).then(() => {
+    setTimeout(() => b.classList.remove("playing"), 250);
+  }, () => b.classList.remove("playing"));
+}
+["topFeed", "bottomFeed"].forEach((id) => {
+  const feed = $(id);
+  feed.addEventListener("click", onFeedTap);
+  feed.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onFeedTap(e); }
+  });
+});
 
 // ---------- 번역 (무료 경로 2개: 구글 비공식 → MyMemory) ----------
 const cache = new Map();
@@ -267,10 +457,8 @@ async function translate(text, from, to) {
     out = (data[0] || []).map((seg) => seg[0]).join("").trim();
   } catch (e) { out = ""; }
   if (!out) {
-    const mmFrom = from === "fil" ? "tl" : from;
-    const mmTo = to === "fil" ? "tl" : to;
     const url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(text) +
-      "&langpair=" + encodeURIComponent(mmFrom + "|" + mmTo);
+      "&langpair=" + encodeURIComponent(from + "|" + to);
     const data = await fetchJson(url);
     out = ((data.responseData && data.responseData.translatedText) || "").trim();
     if (/MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(out)) out = "";
@@ -280,138 +468,65 @@ async function translate(text, from, to) {
   return out;
 }
 
-// ---------- 음성 출력 (큐: 첫 문장부터 바로 재생) ----------
+// ---------- 음성 출력 (기기 음성만 사용: 죽은 클라우드 TTS 호출 없음) ----------
 let ttsQueue = Promise.resolve();
-// 언어 코드 전체를 비교해야 한다. 앞 두 글자만 보면 fil-PH(필리핀어)가
-// fi(핀란드어) 음성에 걸리고, zh-CN 같은 코드도 엉뚱한 음성을 고를 수 있다.
-function pickVoice(voices, langCode) {
-  const norm = (s) => (s || "").toLowerCase().replace(/_/g, "-");
-  const want = norm(langCode);
-  const primary = want.split("-")[0];
-  // 필리핀어는 기기마다 fil-PH / tl-PH 두 코드로 등록된다
-  const ALIAS = { fil: ["fil", "tl"], tl: ["tl", "fil"], id: ["id", "in"], in: ["in", "id"] };
-  const aliases = ALIAS[primary] || [primary];
-  return voices.find((v) => norm(v.lang) === want)
-      || voices.find((v) => aliases.includes(norm(v.lang).split("-")[0]))
-      || null;
-}
-// 휴대폰에 해당 언어 원어민 음성이 없으면 기본 영어 음성이 외국어를
-// 영어 발음으로 읽거나 아예 소리가 안 난다. 그래서:
-// 1) 휴대폰 원어민 음성이 있으면 그걸 쓰고
-// 2) 없으면 클라우드 원어민 음성(구글 번역 음성)을 재생한다.
-let voicesReady = null;
-function ensureVoices() {
-  if (!("speechSynthesis" in window)) return Promise.resolve([]);
-  const now = speechSynthesis.getVoices();
-  if (now.length) return Promise.resolve(now);
-  if (!voicesReady) {
-    voicesReady = new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(speechSynthesis.getVoices()), 1500);
-      speechSynthesis.addEventListener("voiceschanged", () => {
-        clearTimeout(timer);
-        resolve(speechSynthesis.getVoices());
-      }, { once: true });
-    });
-  }
-  return voicesReady;
-}
-const cloudAudio = new Audio();
-let audioUnlocked = false;
-function unlockAudio() {
-  if (audioUnlocked) return;
-  audioUnlocked = true;
-  // 사용자 터치 시점에 오디오 재생 권한을 열어둬야 번역 후 자동 재생이 막히지 않는다
-  cloudAudio.src = "data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA//tQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWGluZwAAAA8AAAACAAABhgC7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7u7//////////////////////////////////////////////////////////////////8AAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAJAAAAAAAAAAAAYYoRwmHAAAAAAD/+1DEAAAHpAD7QOQAAAP4HkAAAIUAAATwN4AAAFQAAAACwAAABjG4AAADAAAD/7UMQAAAPQAf8g1gAAAHhJwAADgAAADgAAABJxEAAAKIAAAB4wAAABAAAAC8AAAAA==";
-  cloudAudio.play().then(() => { cloudAudio.pause(); }).catch(() => {});
-}
-document.addEventListener("pointerdown", unlockAudio, { once: true });
 
-function cloudTtsLang(langCode) {
-  const primary = langCode.toLowerCase().split("-")[0];
-  if (primary === "fil") return "tl";
-  if (primary === "zh") return "zh-CN";
-  return primary;
+function noVoiceNotice(langCode) {
+  const name = langCode === KO.tts ? "한국어"
+    : (LANGS.find((l) => l.tts === langCode) || {}).ko || langCode;
+  showToast("기기 음성 없음 — " + name + " 음성이 없어 글자로만 보여드려요.");
 }
-function chunkText(text, max) {
-  const parts = [];
-  let rest = text.trim();
-  while (rest.length > max) {
-    let cut = rest.lastIndexOf(" ", max);
-    if (cut < max * 0.4) cut = max;
-    parts.push(rest.slice(0, cut).trim());
-    rest = rest.slice(cut).trim();
-  }
-  if (rest) parts.push(rest);
-  return parts;
-}
-function playCloudChunk(chunk, tl) {
-  const urls = [
-    "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=gtx&tl=" + encodeURIComponent(tl) + "&q=" + encodeURIComponent(chunk),
-    "https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=" + encodeURIComponent(tl) + "&q=" + encodeURIComponent(chunk)
-  ];
-  const attempt = (i) => new Promise((resolve, reject) => {
-    if (i >= urls.length) { reject(new Error("cloud tts")); return; }
-    let settled = false;
-    const ok = () => { if (!settled) { settled = true; resolve(); } };
-    const bad = () => { if (!settled) { settled = true; attempt(i + 1).then(resolve, reject); } };
-    cloudAudio.onended = ok;
-    cloudAudio.onerror = bad;
-    setTimeout(bad, Math.max(8000, chunk.length * 500));
-    cloudAudio.src = urls[i];
-    cloudAudio.play().catch(bad);
-  });
-  return attempt(0);
-}
-function playCloudVoice(text, langCode) {
-  const tl = cloudTtsLang(langCode);
-  const chunks = chunkText(text, 180);
-  return chunks.reduce((chain, chunk) => chain.then(() => playCloudChunk(chunk, tl)), Promise.resolve());
-}
-function setVoiceStatus(msg) {
-  const el = $("bottomStatus");
-  if (el) el.textContent = msg;
-}
-function deviceVoice(text, langCode, voice) {
+
+async function deviceVoice(text, langCode, voice) {
+  if (!("speechSynthesis" in window)) return false;
+  // 앞 재생이 멈춘 채 남아 있으면 큐가 막히므로 비워 준다
+  try { if (speechSynthesis.speaking || speechSynthesis.pending) { speechSynthesis.cancel(); await new Promise((r) => setTimeout(r, 80)); } } catch (e) {}
   return new Promise((resolve) => {
-    if (!("speechSynthesis" in window)) { resolve(false); return; }
     const u = new SpeechSynthesisUtterance(text);
     u.lang = langCode;
-    u.rate = 1.0;
-    if (voice) u.voice = voice;
+    u.rate = rate;
+    u.pitch = 1;
+    // 음성 객체가 중간에 사라진 기기에서도 예외로 멈추지 않게 한다(그 경우 lang으로 재생)
+    if (voice) { try { u.voice = voice; } catch (e) {} }
     let done = false;
     const finish = (v) => { if (!done) { done = true; resolve(v); } };
     u.onend = () => finish(true);
-    u.onerror = () => finish(false);
-    setTimeout(() => finish(true), Math.max(5000, text.length * 400));
+    u.onerror = (ev) => {
+      const err = (ev && ev.error) || "";
+      if (err === "language-unavailable" || err === "voice-unavailable") {
+        noVoiceNotice(langCode);
+      } else if (err === "not-allowed") {
+        showToast("소리 재생이 막혔어요. 화면을 한 번 누른 뒤 다시 해보세요.");
+      } else if (err === "synthesis-unavailable" || err === "synthesis-failed" || err === "audio-busy") {
+        showToast("기기 음성 엔진을 쓸 수 없어요. 폰 설정에서 TTS 음성 엔진을 확인해 주세요.");
+      }
+      finish(false);
+    };
+    setTimeout(() => finish(true), Math.max(6000, text.length * 400));
     speechSynthesis.speak(u);
   });
 }
-function speak(text, langCode) {
-  if (!ttsOn) return Promise.resolve();
-  ttsQueue = ttsQueue.then(async () => {
+
+// 문장 하나를 해당 언어 음성으로 재생. force=true면 음성 끔 상태에서도 재생(다시 듣기).
+function speak(text, langCode, opts) {
+  const force = !!(opts && opts.force);
+  if (!ttsOn && !force) return Promise.resolve();
+  const job = async () => {
     suspendRecognitionForTts();
     try {
-      // 기기 음성은 나라가 어긋나는 경우가 있어(인도네시아어 등)
-      // 클라우드 원어민 음성을 먼저 쓰고, 실패할 때만 기기 음성으로 넘어간다.
-      try {
-        setVoiceStatus("원어민 음성 재생 중…");
-        await playCloudVoice(text, langCode);
-        setVoiceStatus("");
-      } catch (e) {
-        setVoiceStatus("기기 음성으로 재생 중…");
-        const voices = await ensureVoices();
-        const voice = pickVoice(voices, langCode);
-        await deviceVoice(text, langCode, voice);
-        setVoiceStatus("");
-      }
+      // 음성 목록을 기다리지 않고 바로 재생한다. 목록을 알고 있는데 해당 언어가
+      // 없을 때만 재생을 건너뛰고 안내한다(엉뚱한 영어 음성으로 읽지 않도록).
+      const voice = voicesCache.length ? pickVoice(voicesCache, langCode) : null;
+      if (voicesCache.length && !voice) { noVoiceNotice(langCode); return; }
+      await deviceVoice(text, langCode, voice);
     } finally {
       resumeRecognitionAfterTts();
     }
-  });
+  };
+  ttsQueue = ttsQueue.then(job, job);
   return ttsQueue;
 }
 if ("speechSynthesis" in window) {
-  // 음성 목록은 늦게 채워지는 기기가 많아서 미리 불러두고 변경도 받아둔다
   speechSynthesis.getVoices();
   speechSynthesis.addEventListener("voiceschanged", () => speechSynthesis.getVoices());
 }
@@ -546,11 +661,11 @@ function stopListening() {
 // 문장 하나가 확정되면 바로 번역해서 상대 쪽에 표시 + 음성
 async function handleSentence(side, text) {
   if (side === "bottom") {
-    addBubble("bottomFeed", "나 (한국어)", text, "mine");
+    addBubble("bottomFeed", "나 (한국어)", text, "mine", "ko-KR");
     setStatus("top", "번역 중…");
     try {
       const out = await translate(text, "ko", target.code);
-      addBubble("topFeed", "", out, "");
+      addBubble("topFeed", "", out, "", target.tts);
       setStatus("top", "");
       speak(out, target.tts);
     } catch (e) {
@@ -558,11 +673,11 @@ async function handleSentence(side, text) {
       addBubble("bottomFeed", "", "번역에 실패했어요. 인터넷 연결을 확인하고 다시 말해주세요.", "error");
     }
   } else {
-    addBubble("topFeed", "", text, "mine");
+    addBubble("topFeed", "", text, "mine", target.tts);
     setStatus("bottom", "번역 중…");
     try {
       const out = await translate(text, target.code, "ko");
-      addBubble("bottomFeed", "상대 (" + target.ko + ")", out, "");
+      addBubble("bottomFeed", "상대 (" + target.ko + ")", out, "", "ko-KR");
       setStatus("bottom", "");
       speak(out, "ko-KR");
     } catch (e) {
