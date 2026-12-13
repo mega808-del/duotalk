@@ -289,7 +289,8 @@ function pickVoice(voices, langCode) {
   const want = norm(langCode);
   const primary = want.split("-")[0];
   // 필리핀어는 기기마다 fil-PH / tl-PH 두 코드로 등록된다
-  const aliases = primary === "fil" ? ["fil", "tl"] : primary === "tl" ? ["tl", "fil"] : [primary];
+  const ALIAS = { fil: ["fil", "tl"], tl: ["tl", "fil"], id: ["id", "in"], in: ["in", "id"] };
+  const aliases = ALIAS[primary] || [primary];
   return voices.find((v) => norm(v.lang) === want)
       || voices.find((v) => aliases.includes(norm(v.lang).split("-")[0]))
       || null;
@@ -379,14 +380,14 @@ function speak(text, langCode) {
   ttsQueue = ttsQueue.then(async () => {
     suspendRecognitionForTts();
     try {
-      const voices = await ensureVoices();
-      const voice = pickVoice(voices, langCode);
-      if (voice) {
-        const ok = await deviceVoice(text, langCode, voice);
-        if (!ok) await playCloudVoice(text, langCode).catch(() => {});
-      } else {
-        // 원어민 음성이 휴대폰에 없으면 영어 발음으로 읽지 말고 클라우드 원어민 음성으로
-        await playCloudVoice(text, langCode).catch(() => deviceVoice(text, langCode, null));
+      // 기기 음성은 나라가 어긋나는 경우가 있어(인도네시아어 등)
+      // 클라우드 원어민 음성을 먼저 쓰고, 실패할 때만 기기 음성으로 넘어간다.
+      try {
+        await playCloudVoice(text, langCode);
+      } catch (e) {
+        const voices = await ensureVoices();
+        const voice = pickVoice(voices, langCode);
+        await deviceVoice(text, langCode, voice);
       }
     } finally {
       resumeRecognitionAfterTts();
